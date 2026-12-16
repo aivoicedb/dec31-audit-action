@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { renderReport } from './report.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -37,11 +38,34 @@ const RETIRING = [
 const IGNORE_DIRS = new Set(['.git', 'node_modules', 'dist', 'build', '.next', '.astro', '.venv', 'venv', '__pycache__', '.local']);
 const BINARY_EXTS = new Set(['.mp3', '.wav', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.pdf', '.zip', '.woff', '.woff2', '.ico', '.mp4', '.mov']);
 
-const args = process.argv.slice(2);
-const jsonMode = args.includes('--json');
-const fixMode = args.includes('--fix');
-const targetArg = args.find((a) => !a.startsWith('-')) || '.';
-const targetPath = path.resolve(targetArg);
+const usage = 'Usage: aivoicedb-audit [path] [--json] [--fix [--expect-id ID]]\n' +
+  '       aivoicedb-audit [path] --report md|html|json [--output NEW_FILE]';
+
+function parse(args) {
+  const options = {};
+  const valued = ['--report', '--output', '--expect-id'];
+  let positional = false;
+  for (let i = 0; i < args.length; i++) {
+    const key = args[i];
+    if (!positional && key === '--') { positional = true; continue; }
+    if (positional || !key.startsWith('-')) {
+      if (!key || options.target) throw Error(usage);
+      options.target = key;
+      continue;
+    }
+    if (Object.hasOwn(options, key)) throw Error(usage);
+    if (valued.includes(key)) {
+      const value = args[++i];
+      if (!value || value.startsWith('-')) throw Error(usage);
+      options[key] = value;
+    } else if (['--fix', '--json', '--help', '-h'].includes(key)) options[key] = true;
+    else throw Error(usage);
+  }
+  const format = options['--report'];
+  if ((format && (!['md','markdown','html','json'].includes(format) || options['--json'] || options['--fix'])) ||
+      (options['--output'] && !format) || (options['--expect-id'] && (!options['--fix'] || !options.target))) throw Error(usage);
+  return options;
+}
 
 function walk(dir, files = []) {
   const stat = fs.lstatSync(dir);
@@ -61,73 +85,91 @@ function walk(dir, files = []) {
   return files;
 }
 
-const files = walk(targetPath);
-const findings = [];
-let filesPatched = 0;
-let scannedFiles = 0;
+const byId = new Map(RETIRING.map(item => [item.id, item]));
+const token = new RegExp('(?<![A-Za-z0-9_])(' + [...byId.keys()].join('|') + ')(?![A-Za-z0-9_])', 'g');
 const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true});
+const auditUrl = 'https://aivoicedb.com/tools/agency-audit';
 
-for (const file of files) {
-  let content;
-  try {
-    const stat = fs.statSync(file);
-    if (stat.size > 2 * 1024 * 1024) continue;
-    content = decoder.decode(fs.readFileSync(file));
+function main(options) {
+  if (options['--help'] || options['-h']) return console.log(usage);
+  const format = options['--report'];
+  const fix = options['--fix'];
+  const expected = options['--expect-id'];
+  const target = path.resolve(options.target || '.');
+  const stat = fs.lstatSync(target);
+  if (expected && (!stat.isFile() || stat.nlink !== 1 || byId.get(expected)?.severity !== 'dec31')) {
+    throw Error('Expected one regular file and a retiring ID. Nothing changed.');
+  }
+  if (!stat.isDirectory() && !stat.isFile()) throw Error('Select a regular file or directory.');
+  const base = stat.isDirectory() ? target : path.dirname(target);
+  const findings = [];
+  let filesPatched = 0;
+  let scannedFiles = 0;
+  for (const file of walk(target)) {
+    if (fs.statSync(file).size > 2 * 1024 * 1024) continue;
+    const bytes = fs.readFileSync(file);
+    let content;
+    try { content = decoder.decode(bytes); } catch { continue; }
     if (content.includes('\0')) continue;
     scannedFiles++;
-  } catch {
-    continue;
-  }
-
-  let updated = content;
-  let fileChanged = false;
-  const lines = content.split(/\r?\n/);
-
-  for (const item of RETIRING) {
-    if (!content.includes(item.id)) continue;
-    const token = new RegExp('(?<![A-Za-z0-9_])' + item.id + '(?![A-Za-z0-9_])', 'g');
-    if (!content.match(token)) continue;
-    lines.forEach((line, idx) => {
-      if (line.match(token)) {
+    const relative = path.relative(format ? base : process.cwd(), file);
+    const before = findings.length;
+    let line = 0;
+    for (const text of content.split(/\r\n?|\n/)) {
+      line++;
+      for (const match of text.matchAll(token)) {
+        const item = byId.get(match[0]);
+        const guideUrl = 'https://aivoicedb.com/' + (item.slug ? 'replace/' + item.slug : 'dec-31');
+        const auditionUrl = guideUrl + '?src=gh-action' + (item.slug ? '' : '#legacy-' + item.id);
         findings.push({
-          file: path.relative(process.cwd(), file) || file,
-          line: idx + 1,
-          voiceName: item.name,
-          oldVoiceId: item.id,
-          severity: item.severity,
+          file: relative, line, column: match.index + 1,
+          voiceName: item.name, oldVoiceId: item.id, severity: item.severity,
           ...(item.severity === 'dec31'
             ? { officialReplacementName: item.repName, officialReplacementId: item.rep }
             : { suggestedAlternativeName: item.repName, suggestedAlternativeId: item.rep }),
-          guideUrl: item.slug ? `https://aivoicedb.com/replace/${item.slug}` : 'https://aivoicedb.com/dec-31',
+          guideUrl, auditionUrl,
         });
       }
-    });
-    if (fixMode && item.severity === 'dec31') {
-      updated = updated.replace(token, item.rep);
-      fileChanged = true;
+    }
+    if (expected && (findings.length !== 1 || findings[0].oldVoiceId !== expected)) {
+      throw Error('Guard failed. Expected exactly one matching ID and no other findings. Nothing changed.');
+    }
+    if (fix && before !== findings.length) {
+      const updated = content.replace(token, id => byId.get(id).severity === 'dec31' ? byId.get(id).rep : id);
+      if (updated !== content) {
+        if (expected && !bytes.equals(fs.readFileSync(file))) throw Error('File changed during scan. Aborting.');
+        fs.writeFileSync(file, updated, 'utf8');
+        filesPatched++;
+      }
     }
   }
+  if (expected && filesPatched !== 1) throw Error('Guard failed. No eligible match. Nothing changed.');
+  process.exitCode = findings.some(f => !fix || f.severity === 'legacy') ? 1 : 0;
+  if (format) {
+    const report = renderReport(format, scannedFiles, findings);
+    const output = options['--output'];
+    if (output) fs.writeFileSync(output, report + '\n', {flag: 'wx', mode: 0o600});
+    else console.log(report);
+    return;
+  }
+  if (options['--json']) return console.log(JSON.stringify({scannedFiles, findings, filesPatched}, null, 2));
 
-  if (fixMode && fileChanged) {
-    fs.writeFileSync(file, updated, 'utf8');
-    filesPatched++;
+  console.log('Scanned ' + scannedFiles + ' files · ' + findings.length + ' matches' + (fix ? ' · ' + filesPatched + ' files patched' : ''));
+  for (const f of findings) {
+    const next = f.severity === 'dec31' ? f.officialReplacementId : 'manual review only';
+    console.log(JSON.stringify(f.file) + ':' + f.line + ':' + f.column + ' ' + f.voiceName + ' ' + f.oldVoiceId + ' → ' + next);
+  }
+  if (findings.length) {
+    console.log('Voice Library API requires a paid plan. Legacy IDs stay unchanged.');
+    const first = findings.find(f => f.severity === 'dec31') || findings[0];
+    const link = new Set(findings.map(f => f.oldVoiceId)).size > 1 ? 'https://aivoicedb.com/dec-31?src=gh-action' : first.auditionUrl;
+    console.log('Bulk audit ' + auditUrl + ' · Audition ' + link);
   }
 }
 
-const outstanding = findings.some(f => !fixMode || f.severity === 'legacy');
-process.exitCode = outstanding ? 1 : 0;
-if (jsonMode) {
-  console.log(JSON.stringify({ scannedFiles, findings, filesPatched }, null, 2));
-} else {
-  console.log('AIVoiceDB scanned ' + scannedFiles + ' file(s).');
-  for (const f of findings) {
-    console.log(f.file + ':' + f.line + ' ' + f.voiceName + ' (' + f.oldVoiceId + ')');
-    console.log(f.severity === 'dec31'
-      ? '  Official replacement: ' + f.officialReplacementName + ' ' + f.officialReplacementId
-      : '  Review manually. Suggested alternative: ' + f.suggestedAlternativeName + ' ' + f.suggestedAlternativeId);
-    console.log('  ' + f.guideUrl);
-  }
-  if (!findings.length) console.log('No matching voice IDs found.');
-  if (fixMode) console.log('Patched ' + filesPatched + ' file(s). Legacy IDs stay unchanged.');
-  if (findings.length) console.log('Voice Library API calls require a paid ElevenLabs plan.');
+try { main(parse(process.argv.slice(2))); }
+catch (error) {
+  process.exitCode = 2;
+  console.error(error.code === 'EEXIST' ? 'Output exists. Choose a new filename.' :
+    error.code ? 'File operation failed (' + error.code + '). Check paths and permissions.' : error.message);
 }

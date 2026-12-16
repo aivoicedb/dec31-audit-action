@@ -1,5 +1,6 @@
-import { appendFileSync, lstatSync, realpathSync } from 'node:fs';
-import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { appendFileSync, lstatSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { renderReport } from './vendor/aivoicedb-audit/bin/report.mjs';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
@@ -23,7 +24,55 @@ function escapeCommand(text, property = false) {
   return property ? value.replaceAll(':','%3A').replaceAll(',','%2C') : value;
 }
 
+function summary(lines) {
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, ['## Voice ID audit', '', ...lines, '', ''].join('\n'));
+  }
+}
+
+function jobSummary(scanned, findings, dec31, directory) {
+  const lines = ['**Files scanned** ' + scanned + ' &nbsp; **Retiring** ' + dec31 +
+    ' &nbsp; **Legacy** ' + (findings.length - dec31)];
+  if (!findings.length) lines.push('', 'No known IDs found in the scanned text. Dynamic and provider-side settings need separate review.');
+  else {
+    const groups = new Map();
+    for (const f of findings) {
+      if (!groups.has(f.oldVoiceId)) groups.set(f.oldVoiceId, {hit:f, count:0});
+      groups.get(f.oldVoiceId).count++;
+    }
+    lines.push('', '| Voice | Hits | Review | Audition |', '|---|---:|---|---|');
+    for (const {hit, count} of groups.values()) {
+      const name = hit.officialReplacementName || hit.suggestedAlternativeName;
+      const status = hit.severity === 'dec31' ? 'Retires Dec 31, 2026' : 'Manual suggestion only';
+      lines.push('| ' + hit.voiceName + ' | ' + count + ' | ' + status + ' | [' + name + '](' + hit.auditionUrl + ') |');
+    }
+    lines.push('', 'Check workspace access before deploying. Voice Library API access requires a paid plan. Retell needs a workspace voice ID.',
+      '', 'AIVoiceDB is an independent ElevenLabs affiliate and may receive referral commissions and voice usage rewards.');
+  }
+  if (directory) lines.push('', 'Report generated on the runner. A separate upload step is required for download.');
+  summary(lines);
+}
+
+function writeReports(format, root, scanned, findings) {
+  if (format === 'none') return '';
+  const temp = process.env.RUNNER_TEMP;
+  if (!temp || !isAbsolute(temp) || /[\r\n]/.test(temp)) throw Error('A runner temporary directory is required.');
+  const location = realpathSync(temp);
+  const rel = relative(root, location);
+  if (!isAbsolute(rel) && rel.split(sep)[0] !== '..') throw Error('Keep reports outside the checkout.');
+  if (/[\r\n*?\[\]{}!]/.test(location)) throw Error('Choose a runner directory without glob characters.');
+  const directory = mkdtempSync(join(location,'voice-audit-'));
+  for (const type of format === 'all' ? ['markdown','html','json'] : [format]) {
+    const extension = type === 'markdown' ? 'md' : type;
+    writeFileSync(join(directory,'migration.' + extension), renderReport(type,scanned,findings) + '\n',
+      {flag:'wx',mode:0o600});
+  }
+  return directory;
+}
+
 function main() {
+  const format = process.env.INPUT_REPORT || 'none';
+  if (!['none','markdown','html','json','all'].includes(format)) throw Error('Invalid report format.');
   const {root,target} = checkedPath();
   const cli = fileURLToPath(new URL('./vendor/aivoicedb-audit/bin/aivoicedb-audit.mjs', import.meta.url));
   const scan = spawnSync(process.execPath, [cli,target,'--json'], {
@@ -35,12 +84,15 @@ function main() {
       scan.status !== Number(findings.length > 0)) throw Error('Invalid scan result.');
   const dec31 = findings.filter(f=>f.severity === 'dec31').length;
   const legacy = findings.length - dec31;
+  if (!scannedFiles) throw Error('No readable text files were scanned.');
+  const directory = writeReports(format, root, scannedFiles, findings);
   if (process.env.GITHUB_OUTPUT) {
     appendFileSync(process.env.GITHUB_OUTPUT, [
-      'findings='+findings.length,'dec31='+dec31,'legacy='+legacy,'scanned-files='+scannedFiles,'',
+      'findings='+findings.length,'dec31='+dec31,'legacy='+legacy,'scanned-files='+scannedFiles,
+      ...(directory ? ['report-path='+directory] : []),'',
     ].join('\n'));
   }
-  if (!scannedFiles) throw Error('No readable text files were scanned.');
+  jobSummary(scannedFiles,findings,dec31,directory);
   for (const hit of findings.slice(0,50)) {
     const message = hit.voiceName + (hit.severity === 'dec31'
       ? ' expires December 31, 2026. Audition '+hit.officialReplacementName+' before migration.'
@@ -54,6 +106,8 @@ function main() {
 try {
   process.exitCode = main();
 } catch (err) {
+  try { summary(['Scan incomplete. Check the input path, report format and runner permissions.']); }
+  catch { /* The summary destination itself may be unavailable. */ }
   const message = err.code || err instanceof SyntaxError ? 'Check the scan path and scanner installation.' : err.message;
   console.log('::error::Voice audit incomplete. '+escapeCommand(message));
   process.exitCode = 2;

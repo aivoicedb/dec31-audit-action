@@ -15,7 +15,8 @@ function fixture(t) {
   const run = (path='.') => {
     writeFileSync(output,'');
     const child = spawnSync(process.execPath,[fileURLToPath(new URL('../run.mjs',import.meta.url))],{
-      cwd:root,encoding:'utf8',env:{...process.env,GITHUB_WORKSPACE:root,INPUT_PATH:path,GITHUB_OUTPUT:output}
+      cwd:root,encoding:'utf8',env:{...process.env,GITHUB_WORKSPACE:root,INPUT_PATH:path,GITHUB_OUTPUT:output,
+        INPUT_REPORT:'none',GITHUB_STEP_SUMMARY:join(dir,'summary.md')}
     });
     return {...child, outputs:readFileSync(output,'utf8')};
   };
