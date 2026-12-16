@@ -28,6 +28,17 @@ The optional `path` is relative to the checked-out workspace. It defaults to `.`
 
 If you scan this action's own repository, expect matches in the scanner's ID list under `vendor/` and the test fixtures under `test/`. Run `node --test test/audit.test.mjs` to verify the action itself.
 
+## Review existing exports
+
+Open the [AIVoiceDB Agency Audit](https://aivoicedb.com/tools/agency-audit) to review Vapi, Retell, and n8n exports before adding the pull request check.
+
+1. Choose individual files or select a folder. The browser scans up to 300 files and 25 MiB total locally.
+2. Review the matches and download a migration report. Where supported, generate an [RFC 6902 JSON Patch](https://www.rfc-editor.org/rfc/rfc6902) for each recognized entry. Patches cover Vapi voice settings, Retell workspace voice IDs, and n8n HTTP Request node URLs. For Retell, look up the replacement ID in the target workspace and enter it manually.
+3. Apply the patch to the reviewed export. The patch is for the local JSON document. Provider API calls require their own request bodies. Confirm voice access and test the updated configuration in the target account.
+4. Add the workflow above to check future changes. The action is also listed on [GitHub Marketplace](https://github.com/marketplace/actions/aivoicedb-elevenlabs-voice-id-audit).
+
+For callback workflows, see the [8 kHz phone audio benchmark](https://aivoicedb.com/benchmarks/telephony) for offline speech recognition results on isolated digits and commands.
+
 ## Optional coding-agent skill
 
 For voice selection and migration reviews, copy the entire [aivoicedb-voice-picker](skills/aivoicedb-voice-picker/SKILL.md) folder from `skills/` in this release into your coding agent's skills directory. Keep the folder name and its contents together. Ask the agent to use `aivoicedb-voice-picker` to review your primary and fallback voice IDs.
