@@ -1,0 +1,23 @@
+name: AIVoiceDB ElevenLabs voice ID audit
+description: Fail CI on known December 2026 Default and earlier legacy ElevenLabs voice IDs without sending source code anywhere.
+author: AIVoiceDB
+inputs:
+  path:
+    description: File or directory relative to the checkout
+    default: '.'
+    required: false
+outputs:
+  findings:
+    description: Total matching ID and line pairs
+  dec31:
+    description: December 2026 Default matches
+  legacy:
+    description: Other legacy premade matches
+  scanned-files:
+    description: Number of text files read
+runs:
+  using: node24
+  main: run.mjs
+branding:
+  icon: headphones
+  color: blue

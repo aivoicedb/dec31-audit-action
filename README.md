@@ -1,0 +1,58 @@
+# ElevenLabs voice ID audit
+
+Check source files, agent configurations and exported workflows for hardcoded ElevenLabs voice IDs on every pull request. The Node 24 action runs the bundled `aivoicedb-audit` 1.1.0 scanner offline. It leaves the checkout unchanged and needs no API key, npm install or speech credits.
+
+## Add the check
+
+Copy [the workflow](examples/audit.yml) into `.github/workflows/voice-audit.yml` in the repository you want to check. The example uses `aivoicedb/dec31-audit-action@v1`. For production, [pin the audit step to the full reviewed commit SHA](https://docs.github.com/en/actions/reference/security/secure-use#using-third-party-actions).
+
+```yaml
+name: Audit ElevenLabs voice IDs
+on: [pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  voice-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: aivoicedb/dec31-audit-action@v1
+        id: audit
+        with:
+          path: .
+```
+
+The optional `path` is relative to the checked-out workspace. It defaults to `.`, which scans the full checkout, including documentation and fixtures. To limit the check to deployable content, point it at a directory such as `agents`.
+
+If you scan this action's own repository, expect matches in the scanner's ID list under `vendor/` and the test fixtures under `test/`. Run `node --test test/audit.test.mjs` to verify the action itself.
+
+## Optional coding-agent skill
+
+For voice selection and migration reviews, copy the entire [aivoicedb-voice-picker](skills/aivoicedb-voice-picker/SKILL.md) folder from `skills/` in this release into your coding agent's skills directory. Keep the folder name and its contents together. Ask the agent to use `aivoicedb-voice-picker` to review your primary and fallback voice IDs.
+
+The skill can use cached catalogs offline or the optional MCP endpoint at `https://aivoicedb.com/mcp`. Send only public voice IDs and generic casting criteria to the endpoint. Keep code, credentials and customer data local.
+
+## Interpret results
+
+Any matching ID fails the step. The action also fails if it cannot scan any files. A passing check means the scanned files contained no recognized IDs. Account access and runtime configuration still need separate verification.
+
+| Step output | Count |
+| --- | --- |
+| `findings` | All findings, counted once per ID per line |
+| `dec31` | Matches among the 19 Default IDs expiring December 31, 2026, including Sarah and George |
+| `legacy` | Matches among nine earlier legacy IDs, including Rachel and Adam |
+| `scanned-files` | Files the scanner read successfully as text |
+
+Review the matching lines. Check [ElevenLabs’ suggested replacements](https://elevenlabs.io/docs/help-center/product/voices/my-voices/what-are-default-voices) for Default voices and evaluate older legacy IDs individually. Confirm access in the target account, audition the voice, test fallback behavior and rerun the check. A replacement can sound different.
+
+## Coverage limits
+
+The scanner matches case-sensitive literal IDs bounded by characters outside `A–Z`, `a–z`, digits and underscore, or by the edges of the text. It cannot resolve names such as Vapi’s `sarah` alias, dynamically assembled values, secrets or provider-side settings.
+
+During traversal it skips `.git`, `node_modules`, `dist`, `build`, `.next`, `.astro`, `.venv`, `venv`, `__pycache__` and `.local`. It skips symlinks, files over 2 MiB, unreadable files, invalid UTF-8, NUL-containing text and files with the following extensions.
+
+```text
+.mp3 .wav .png .jpg .jpeg .gif .webp .pdf .zip .woff .woff2 .ico .mp4 .mov
+```
