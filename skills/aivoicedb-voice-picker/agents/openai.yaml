@@ -1,4 +1,0 @@
-interface:
-  display_name: "AIVoiceDB Voice Picker"
-  short_description: "Check ElevenLabs voice IDs and compare casting options"
-  default_prompt: "Use $aivoicedb-voice-picker to check ElevenLabs voice IDs and suggest choices for my use case."

@@ -28,12 +28,6 @@ The optional `path` is relative to the checked-out workspace. It defaults to `.`
 
 If you scan this action's own repository, expect matches in the scanner's ID list under `vendor/` and the test fixtures under `test/`. Run `node --test test/audit.test.mjs` to verify the action itself.
 
-## Optional coding-agent skill
-
-For voice selection and migration reviews, copy the entire [aivoicedb-voice-picker](skills/aivoicedb-voice-picker/SKILL.md) folder from `skills/` in this release into your coding agent's skills directory. Keep the folder name and its contents together. Ask the agent to use `aivoicedb-voice-picker` to review your primary and fallback voice IDs.
-
-The skill can use cached catalogs offline or the optional MCP endpoint at `https://aivoicedb.com/mcp`. Send only public voice IDs and generic casting criteria to the endpoint. Keep code, credentials and customer data local.
-
 ## Interpret results
 
 Any matching ID fails the step. The action also fails if it cannot scan any files. A passing check means the scanned files contained no recognized IDs. Account access and runtime configuration still need separate verification.
