@@ -6,9 +6,15 @@ inputs:
     description: File or directory relative to the checkout
     default: '.'
     required: false
+  report:
+    description: Local report format (none, markdown, html, json or all). Upload separately if desired.
+    default: 'none'
+    required: false
 outputs:
+  report-path:
+    description: Directory of generated reports in runner temporary storage, empty unless requested
   findings:
-    description: Total matching ID and line pairs
+    description: Total matched ID occurrences
   dec31:
     description: December 2026 Default matches
   legacy:
