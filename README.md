@@ -41,9 +41,15 @@ For callback workflows, see the [8 kHz phone audio benchmark](https://aivoicedb.
 
 ## Optional coding-agent skill
 
-For voice selection and migration reviews, copy the entire [aivoicedb-voice-picker](skills/aivoicedb-voice-picker/SKILL.md) folder from `skills/` in this release into your coding agent's skills directory. Keep the folder name and its contents together. Ask the agent to use `aivoicedb-voice-picker` to review your primary and fallback voice IDs.
+Install the [aivoicedb-voice-picker skill](skills/aivoicedb-voice-picker/SKILL.md) for voice selection, migration reviews, and integration planning.
 
-The skill can use cached catalogs offline or the optional MCP endpoint at `https://aivoicedb.com/mcp`. Send only public voice IDs and generic casting criteria to the endpoint. Keep code, credentials and customer data local.
+```sh
+npx skills add aivoicedb/dec31-audit-action --skill aivoicedb-voice-picker
+```
+
+For manual installation, copy the entire `skills/aivoicedb-voice-picker` folder into your coding agent's skills directory. The [original v1.0.0 skill](https://github.com/aivoicedb/dec31-audit-action/tree/v1.0.0/skills/aivoicedb-voice-picker) remains available for a pinned install.
+
+Ask the agent to review primary and fallback voice IDs using cached catalogs offline or the seven read-only tools at `https://aivoicedb.com/mcp`. Use `plan_voice_integration` or `POST https://aivoicedb.com/api/voice-plan` for a no-key Vapi, Retell, or n8n plan. The [planner guide](https://aivoicedb.com/mcp#voice-plan) has request examples and links to the [OpenAPI schema](https://aivoicedb.com/openapi.json). Send only public voice IDs and generic briefs. Keep exports, credentials, and account data local.
 
 ## Interpret results
 
