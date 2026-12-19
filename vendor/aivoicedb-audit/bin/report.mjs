@@ -1,7 +1,8 @@
+import { phoneSummary } from './phone.mjs';
 const notes = [
   'CI report. Locations can reveal filenames. Review them before sharing. No source text is included.',
   'Opening a link visits AIVoiceDB with a fixed gh-action tag for aggregate counts. No local data is added to the link.',
-  'AIVoiceDB is an independent ElevenLabs affiliate and may earn referral commissions and voice usage rewards.',
+  'AIVoiceDB creates and promotes some catalog voices and may earn rewards when you use those voices.',
   'Voice Library API access requires a paid ElevenLabs plan, including Infinity. Check access and audition in the target workspace. No free-tier compatibility is assumed.',
   'Merge examples into a staging copy. Keep your existing credentials, model and other settings. The SDK call and deployed requests can consume credits.',
   'Retell requires its own voice_id after lookup or import. Never paste the provider ID into that field or run --fix on Retell exports.',
@@ -49,17 +50,20 @@ const location = f => JSON.stringify(f.file).replace(/[\u202a-\u202e\u2066-\u206
 const title = 'Voice ID migration report';
 const fence = '\x60\x60\x60';
 
-export function renderReport(format, scannedFiles, findings) {
+export function renderReport(format, scannedFiles, findings, phone) {
+  const lines = phone ? phoneSummary(phone) : [];
+  const phoneLink = phone?.objects ? 'https://aivoicedb.com/platforms/twilio-and-ivr?src=gh-action' : undefined;
   const distinct = new Map();
   for (const f of findings) if (!distinct.has(f.oldVoiceId)) distinct.set(f.oldVoiceId, plan(f));
   const plans = [...distinct.values()];
   const summary = scannedFiles + ' files scanned · ' + findings.length + ' matches · ' + plans.length + ' distinct IDs';
-  if (format === 'json') return JSON.stringify({ schemaVersion: 1, scannedFiles, findings, plans, notes }, null, 2);
+  if (format === 'json') return JSON.stringify({ schemaVersion: 1, scannedFiles, findings, plans, notes, phone, phoneLink }, null, 2);
 
   const groups = new Map(plans.map(p => [p.oldVoiceId, []]));
   for (const f of findings) groups.get(f.oldVoiceId).push(location(f));
   if (format !== 'html') {
-    const out = ['# ' + title, summary, ...notes];
+    const out = ['# ' + title, summary, ...lines, ...notes];
+    if (phoneLink) out.push('[Compare phone voices on a sample IVR script](' + phoneLink + ')');
     for (const p of plans) {
       out.push('## ' + p.voiceName + ' (' + p.oldVoiceId + ')', p.status,
         '[Audition ' + p.candidateName.replace(' (Infinity)', '') + '](' + p.auditionUrl + ') · ' + p.candidateId,
@@ -78,6 +82,8 @@ export function renderReport(format, scannedFiles, findings) {
     'summary{cursor:pointer}h3{font-size:1rem}li{margin:.4rem 0}a{font-weight:bold}@media print{article{break-before:page}}',
     '</style></head><body><main><h1>' + title + '</h1><p>' + summary + '</p>',
     '<details open><summary>Read before deploying</summary><ul>' + notes.map(n => '<li>' + escape(n) + '</li>').join('') + '</ul></details>',
+    ...lines.map(line=>'<p>'+escape(line)+'</p>'),
+    ...(phoneLink ? ['<a rel="noreferrer noopener" href="'+phoneLink+'">Compare phone voices on a sample IVR script</a>'] : []),
     ...plans.map(p =>
       '<article><h2>' + escape(p.voiceName) + ' · ' + p.oldVoiceId + '</h2><p>' + p.status + '</p>' +
       '<a rel="noreferrer noopener" href="' + escape(p.auditionUrl) + '">Audition ' + escape(p.candidateName) + '</a> · <code>' + p.candidateId + '</code>' +

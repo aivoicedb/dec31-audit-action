@@ -1,10 +1,22 @@
 # ElevenLabs voice ID audit
 
-Catch hardcoded voice IDs in code, agent configurations and workflow exports on pull requests. The Node 24 action bundles the `aivoicedb-audit` 1.2.0 scanner. Scanning and report generation run offline on the runner, leave the checkout unchanged and require no API keys, npm install or speech credits.
+Catch hardcoded voice IDs in code, agent configurations and workflow exports on pull requests. The Node 24 action builds on `aivoicedb-audit` 1.2.0 and adds an optional phone check unavailable in the published npm package `aivoicedb-audit@1.2.0`. Scanning and report generation run offline on the runner, leave the checkout unchanged and require no API keys, npm install or speech credits.
+
+## Preview a report locally
+
+Run from your project root with Node.js 18+.
+
+```sh
+npx aivoicedb-audit@1.2.0 . --report html --output ../voice-audit.html
+```
+
+`npx` may download the package. The scanner checks eligible local text files up to 2 MiB without uploading or editing them. Open `../voice-audit.html` to review matches. The command refuses to overwrite an existing report. Exit code 1 means it found IDs to review.
+
+Brian and Sarah appear on the [December 31, 2026 replacement list](https://aivoicedb.com/dec-31?src=readme-report). Adam and Rachel are older IDs that need separate review.
 
 ## Add the check
 
-Save this workflow as `.github/workflows/voice-audit.yml`. The example uses `@v1.1.0` for this release. For production, [pin the audit step to a full reviewed commit SHA](https://docs.github.com/en/actions/reference/security/secure-use#using-third-party-actions).
+Save this workflow as `.github/workflows/voice-audit.yml`. The example uses `@v1.2.0` for this release. For production, [pin the audit step to a full reviewed commit SHA](https://docs.github.com/en/actions/reference/security/secure-use#using-third-party-actions).
 
 ```yaml
 name: Audit ElevenLabs voice IDs
@@ -18,7 +30,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: aivoicedb/dec31-audit-action@v1.1.0
+      - uses: aivoicedb/dec31-audit-action@v1.2.0
         id: audit
         with:
           path: .
@@ -33,6 +45,12 @@ jobs:
 ```
 
 For summary only, omit `report` and the entire upload step. The optional `path` defaults to `.` and accepts a checkout-relative file or directory. Choose a folder such as `agents` to exclude unrelated documentation and fixtures.
+
+## Optional phone check on `@v1.2.0`
+
+To opt in, add `phone: 'true'` under `with` on the `aivoicedb/dec31-audit-action@v1.2.0` step. For JSON objects that explicitly identify an ElevenLabs provider or model, the check counts Flash v2.5 and `ulaw_8000` separately, alongside other or missing values. It reads `model_id`, `modelId` or Vapi’s `model`, and `output_format` or `outputFormat`.
+
+These advisory counts do not affect the audit result. The check runs offline, uses no credits and measures no latency. Twilio Media Streams expects raw 8 kHz μ-law audio for playback. Hosted platforms may transcode audio before delivery.
 
 ## Read the result
 
@@ -64,6 +82,7 @@ The scanner matches case-sensitive literal IDs at text boundaries or beside char
 
 - [Agency Audit](https://aivoicedb.com/tools/agency-audit) checks local exports and prepares guarded JSON patches.
 - [Phone codec benchmark](https://aivoicedb.com/benchmarks/telephony) compares speech recognition on isolated digits and commands.
+- [Voice picker skill](skills/aivoicedb-voice-picker/SKILL.md) helps coding agents review voices. Install with `npx skills add aivoicedb/dec31-audit-action --skill aivoicedb-voice-picker`. Use only public IDs or generic briefs with the [remote planner](https://aivoicedb.com/mcp#voice-plan).
 - [GitHub Marketplace listing](https://github.com/marketplace/actions/aivoicedb-elevenlabs-voice-id-audit)
 
 To test the action itself, run `node --test test/*.test.mjs`. Scanning this whole repository will find IDs in the bundled catalog and fixtures.
