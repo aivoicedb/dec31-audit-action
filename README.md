@@ -1,6 +1,6 @@
 # ElevenLabs voice ID audit
 
-Catch hardcoded voice IDs in code, agent configurations and workflow exports on pull requests. The Node 24 action bundles the `aivoicedb-audit` 1.2.0 scanner. Scanning and report generation run offline on the runner, leave the checkout unchanged and require no API keys, npm install or speech credits.
+Catch hardcoded voice IDs in code, agent configurations and workflow exports on pull requests. The Node 24 action builds on `aivoicedb-audit` 1.2.0 and adds an optional phone check unavailable in the published npm package `aivoicedb-audit@1.2.0`. Scanning and report generation run offline on the runner, leave the checkout unchanged and require no API keys, npm install or speech credits.
 
 ## Preview a report locally
 
@@ -45,6 +45,12 @@ jobs:
 ```
 
 For summary only, omit `report` and the entire upload step. The optional `path` defaults to `.` and accepts a checkout-relative file or directory. Choose a folder such as `agents` to exclude unrelated documentation and fixtures.
+
+## Optional phone check on `@main`
+
+To opt in, add `phone: 'true'` under `with` on the `aivoicedb/dec31-audit-action@main` step. For JSON objects that explicitly identify an ElevenLabs provider or model, the check counts Flash v2.5 and `ulaw_8000` separately, alongside other or missing values. It reads `model_id`, `modelId` or Vapi’s `model`, and `output_format` or `outputFormat`.
+
+These advisory counts do not affect the audit result. The check runs offline, uses no credits and measures no latency. Twilio Media Streams expects raw 8 kHz μ-law audio for playback. Hosted platforms may transcode audio before delivery.
 
 ## Read the result
 

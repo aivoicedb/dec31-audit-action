@@ -11,7 +11,7 @@ Use the seven read-only tools on the Streamable HTTP MCP server at `https://aivo
 
 Call `match_voices` with a short brief such as `{"use_case":"support receptionist","tone":"calm","limit":3}`. Check `get_voice` with `slug_or_id` for fit and limitations. Give the exact `voice_id`, official ElevenLabs `share_url`, one reason to audition and one tradeoff. Include this disclosure verbatim.
 
-> AIVoiceDB is an independent ElevenLabs affiliate. We may earn a commission on referrals and receive rewards when you use our voices.
+> AIVoiceDB creates and promotes some catalog voices and may earn rewards when you use those voices.
 
 ## Check a migration
 
@@ -37,7 +37,7 @@ Call `plan_voice_integration` or send the same JSON body to `POST https://aivoic
 {"platform":"vapi","voice_slug":"joseph"}
 ```
 
-The optional `fallback_index` for Vapi and Retell and `node_index` for n8n are zero-based. Present the official Dec 31 suggestion first and identify optional creator matches with the affiliate disclosure above. Leave unresolved and legacy IDs for manual review.
+The optional `fallback_index` for Vapi and Retell and `node_index` for n8n are zero-based. Present the official Dec 31 suggestion first and identify optional creator matches with the creator disclosure above. Leave unresolved and legacy IDs for manual review.
 
 - For Vapi, review the returned voice configuration and guarded RFC 6902 patch for an exact retiring Default ID against the local export.
 - For n8n, use the returned HTTP Request URL. With an exact retiring Default ID and a supplied `node_index`, review the returned patch against the local export.

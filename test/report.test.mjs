@@ -27,7 +27,7 @@ function run(t, format, text, options = {}) {
     "require('node:dns').lookup = reject; require('node:dgram').createSocket = reject;",
     "require('node:module').syncBuiltinESMExports();"
   ].join('\n'));
-  const env = { ...process.env, GITHUB_WORKSPACE:root, INPUT_PATH:'.', INPUT_REPORT:format,
+  const env = { ...process.env, GITHUB_WORKSPACE:root, INPUT_PATH:'.', INPUT_REPORT:format, INPUT_PHONE:options.phone || 'false',
     GITHUB_OUTPUT:output, GITHUB_STEP_SUMMARY:summary, RUNNER_TEMP:options.inside ? root : temp,
     NODE_OPTIONS:'--require "' + hook.replaceAll('\\','/') + '"' };
   const result = spawnSync(process.execPath,[runner],{cwd:root,encoding:'utf8',env});
@@ -89,4 +89,27 @@ test('large scans cap annotations and keep all report hits',t=>{
   assert.match(r.summary,/Brian \| 150/);
   assert.ok(Buffer.byteLength(r.summary)<4096);
   assert.equal(JSON.parse(r.report('json')).findings.length,150);
+});
+
+test('disclose creator rewards consistently without claiming an active affiliate program', t=>{
+  const r=run(t,'all',brian);
+  for(const text of [r.summary, ...['md','html','json'].map(ext=>r.report(ext))]){
+    assert.match(text,/may earn rewards when you use those voices/);
+    assert.doesNotMatch(text,/affiliate|referral commission|try\.elevenlabs\.io/i);
+  }
+});
+
+test('phone review runs offline with no ID hits and omits customer data',t=>{
+  const input=JSON.stringify({voice:{provider:'11labs',model:'eleven_flash_v2_5',output_format:'ulaw_8000',prompt:'private_marker'}});
+  const r=run(t,'all',input,{phone:'true'});
+  assert.equal(r.status,0);
+  assert.equal(JSON.parse(r.report('json')).phone.flash,1);
+  for(const body of [r.summary,r.report('md'),r.report('html')]){
+    assert.match(body,/8 kHz mu-law: 1/);
+    assert.match(body,/twilio-and-ivr\?src=gh-action/);
+    assert.doesNotMatch(body,/private_marker|cli-report/);
+  }
+  assert.equal(run(t,'none',input,{phone:'yes'}).status,2);
+  assert.equal(run(t,'none',brian,{phone:'true'}).status,1);
+  assert.equal(JSON.parse(run(t,'json',input).report('json')).phone,undefined);
 });

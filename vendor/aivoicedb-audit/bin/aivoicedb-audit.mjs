@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { phoneCounts, checkPhone, phoneSummary } from './phone.mjs';
 import { renderReport } from './report.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -38,7 +39,7 @@ const RETIRING = [
 const IGNORE_DIRS = new Set(['.git', 'node_modules', 'dist', 'build', '.next', '.astro', '.venv', 'venv', '__pycache__', '.local']);
 const BINARY_EXTS = new Set(['.mp3', '.wav', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.pdf', '.zip', '.woff', '.woff2', '.ico', '.mp4', '.mov']);
 
-const usage = 'Usage: aivoicedb-audit [path] [--json] [--fix [--expect-id ID]]\n' +
+const usage = 'Usage: aivoicedb-audit [path] [--phone] [--json] [--fix [--expect-id ID]]\n' +
   '       aivoicedb-audit [path] --report md|html|json [--output NEW_FILE]';
 
 function parse(args) {
@@ -58,7 +59,7 @@ function parse(args) {
       const value = args[++i];
       if (!value || value.startsWith('-')) throw Error(usage);
       options[key] = value;
-    } else if (['--fix', '--json', '--help', '-h'].includes(key)) options[key] = true;
+    } else if (['--phone', '--fix', '--json', '--help', '-h'].includes(key)) options[key] = true;
     else throw Error(usage);
   }
   const format = options['--report'];
@@ -102,6 +103,7 @@ function main(options) {
   }
   if (!stat.isDirectory() && !stat.isFile()) throw Error('Select a regular file or directory.');
   const base = stat.isDirectory() ? target : path.dirname(target);
+  const phone = options['--phone'] ? phoneCounts() : undefined;
   const findings = [];
   let filesPatched = 0;
   let scannedFiles = 0;
@@ -112,6 +114,7 @@ function main(options) {
     try { content = decoder.decode(bytes); } catch { continue; }
     if (content.includes('\0')) continue;
     scannedFiles++;
+    if (phone && path.extname(file).toLowerCase() === '.json') checkPhone(content,phone);
     const relative = path.relative(format ? base : process.cwd(), file);
     const before = findings.length;
     let line = 0;
@@ -146,15 +149,19 @@ function main(options) {
   if (expected && filesPatched !== 1) throw Error('Guard failed. No eligible match. Nothing changed.');
   process.exitCode = findings.some(f => !fix || f.severity === 'legacy') ? 1 : 0;
   if (format) {
-    const report = renderReport(format, scannedFiles, findings);
+    const report = renderReport(format, scannedFiles, findings, phone);
     const output = options['--output'];
     if (output) fs.writeFileSync(output, report + '\n', {flag: 'wx', mode: 0o600});
     else console.log(report);
     return;
   }
-  if (options['--json']) return console.log(JSON.stringify({scannedFiles, findings, filesPatched}, null, 2));
+  if (options['--json']) return console.log(JSON.stringify({scannedFiles, findings, filesPatched, phone}, null, 2));
 
   console.log('Scanned ' + scannedFiles + ' files · ' + findings.length + ' matches' + (fix ? ' · ' + filesPatched + ' files patched' : ''));
+  if (phone) {
+    console.log(phoneSummary(phone).join('\n'));
+    if (phone.objects) console.log('Compare reception voices: https://aivoicedb.com/platforms/twilio-and-ivr?src=gh-action (AIVoiceDB may earn usage rewards).');
+  }
   for (const f of findings) {
     const next = f.severity === 'dec31' ? f.officialReplacementId : 'manual review only';
     console.log(JSON.stringify(f.file) + ':' + f.line + ':' + f.column + ' ' + f.voiceName + ' ' + f.oldVoiceId + ' → ' + next);

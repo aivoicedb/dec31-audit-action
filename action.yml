@@ -6,6 +6,10 @@ inputs:
     description: File or directory relative to the checkout
     default: '.'
     required: false
+  phone:
+    description: Include advisory JSON model and phone codec counts without changing exit status
+    required: false
+    default: 'false'
   report:
     description: Local report format (none, markdown, html, json or all). Upload separately if desired.
     default: 'none'
