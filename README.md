@@ -2,6 +2,18 @@
 
 Catch hardcoded voice IDs in code, agent configurations and workflow exports on pull requests. The Node 24 action bundles the `aivoicedb-audit` 1.2.0 scanner. Scanning and report generation run offline on the runner, leave the checkout unchanged and require no API keys, npm install or speech credits.
 
+## Preview a report locally
+
+Run from your project root with Node.js 18+.
+
+```sh
+npx aivoicedb-audit@1.2.0 . --report html --output ../voice-audit.html
+```
+
+`npx` may download the package. The scanner checks eligible local text files up to 2 MiB without uploading or editing them. Open `../voice-audit.html` to review matches. The command refuses to overwrite an existing report. Exit code 1 means it found IDs to review.
+
+Brian and Sarah appear on the [December 31, 2026 replacement list](https://aivoicedb.com/dec-31?src=readme-report). Adam and Rachel are older IDs that need separate review.
+
 ## Add the check
 
 Save this workflow as `.github/workflows/voice-audit.yml`. The example uses `@main` for staging. For production, [pin the audit step to a full reviewed commit SHA](https://docs.github.com/en/actions/reference/security/secure-use#using-third-party-actions).
