@@ -24,6 +24,7 @@ function fixture(t) {
 }
 for (const [name,id,category] of [
   ['Rachel','21m00Tcm4TlvDq8ikWAM','legacy'],['Adam','pNInz6obpgDQGcFmaJgB','legacy'],
+  ['Bella','hpp4J3VqNfWAUOO0d1Us','legacy'],
   ['Sarah','EXAVITQu4vr4xnSDxMaL','dec31'],['George','JBFqnCBsd6RMkjVDRZzb','dec31']
 ]) test('blocks '+name+' with correct category',t=>{
   const {root,run}=fixture(t);

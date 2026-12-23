@@ -1,6 +1,6 @@
 # ElevenLabs voice ID audit
 
-Catch hardcoded voice IDs in code, agent configurations and workflow exports on pull requests. The Node 24 action builds on `aivoicedb-audit` 1.2.0 and adds an optional phone check unavailable in the published npm package `aivoicedb-audit@1.2.0`. Scanning and report generation run offline on the runner, leave the checkout unchanged and require no API keys, npm install or speech credits.
+Catch hardcoded voice IDs in code, agent configurations and workflow exports on pull requests. The Node 24 action builds on `aivoicedb-audit` 1.2.0 and adds a Bella check and an optional phone check, neither of which is in the published npm package `aivoicedb-audit@1.2.0`. Scanning and report generation run offline on the runner, leave the checkout unchanged and require no API keys, npm install or speech credits.
 
 ## Preview a report locally
 
@@ -12,7 +12,7 @@ npx aivoicedb-audit@1.2.0 . --report html --output ../voice-audit.html
 
 `npx` may download the package. The scanner checks eligible local text files up to 2 MiB without uploading or editing them. Open `../voice-audit.html` to review matches. The command refuses to overwrite an existing report. Exit code 1 means it found IDs to review.
 
-Brian and Sarah appear on the [December 31, 2026 replacement list](https://aivoicedb.com/dec-31?src=readme-report). Adam and Rachel are older IDs that need separate review.
+Brian and Sarah appear on the [December 31, 2026 replacement list](https://aivoicedb.com/dec-31?src=readme-report). Adam and Bella are Default voices that ElevenLabs leaves off that list, so the audit flags them for manual review. Rachel and seven other older IDs already return [a different voice](https://aivoicedb.com/legacy-voices).
 
 ## Add the check
 
@@ -54,13 +54,13 @@ These advisory counts do not affect the audit result. The check runs offline, us
 
 ## Read the result
 
-Open the workflow run summary for clean scans, findings or errors. For matches, it groups counts and audition links by voice, up to 28 rows, without file paths. GitHub annotations identify the first 50 matches. A match fails the audit step. An incomplete scan or zero readable files also fails the check.
+Open the workflow run summary for clean scans, findings or errors. For matches, it groups counts and audition links by voice, up to 29 rows, without file paths. GitHub annotations identify the first 50 matches. A match fails the audit step. An incomplete scan or zero readable files also fails the check.
 
 | Step output | Meaning |
 | --- | --- |
 | `findings` | Total occurrences, including repeated IDs on one line |
 | `dec31` | Occurrences of the 19 default IDs retiring December 31, 2026 |
-| `legacy` | Occurrences of nine earlier premade IDs for manual review |
+| `legacy` | Occurrences of Adam, Bella and eight older premade IDs for manual review |
 | `scanned-files` | Files read successfully as text |
 | `report-path` | Generated report directory under `RUNNER_TEMP` when requested and available |
 

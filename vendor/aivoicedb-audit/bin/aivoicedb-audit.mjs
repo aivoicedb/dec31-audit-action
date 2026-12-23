@@ -24,8 +24,9 @@ const RETIRING = [
   { id: 'SAz9YHcvj6GT2YYXdXww', name: 'River', rep: 'dvbL7qkNGZY1IqPGZAjM', repName: 'Elowen (Infinity)', slug: 'river', severity: 'dec31' },
   { id: 'Xb7hH8MSUJpSbSDYk0k2', name: 'Alice', rep: 'BFd5oBc2DDna33pSi4Gf', repName: 'Alicia (Infinity)', slug: 'alice', severity: 'dec31' },
   { id: 'pFZP5JQG7iQjIQuC4Bku', name: 'Lily', rep: '22N9cF8z0o7y23njdyaY', repName: 'Florence (Infinity)', slug: 'lily', severity: 'dec31' },
-  // Legacy pre-2025 premade IDs
-  { id: 'pNInz6obpgDQGcFmaJgB', name: 'Adam (Legacy)', rep: '8dEUmyPMdDdK91vboYih', repName: 'Sawyer (Infinity)', slug: null, severity: 'legacy' },
+  // Manual review only. Adam and Bella are Default voices missing from the official table. The rest are already routed.
+  { id: 'pNInz6obpgDQGcFmaJgB', name: 'Adam (Default, no listed replacement)', rep: 'eGSd0uV8dNQnZuEEX9lu', repName: 'Adam (reported Library ID, confirm owner)', slug: null, severity: 'legacy' },
+  { id: 'hpp4J3VqNfWAUOO0d1Us', name: 'Bella (Default, no listed replacement)', rep: 'dsigZNN9uZvzbZVKvb6a', repName: 'Bella (reported Library ID, confirm owner)', slug: null, severity: 'legacy' },
   { id: '21m00Tcm4TlvDq8ikWAM', name: 'Rachel (Legacy)', rep: 'OZ0L6eISlOejga3XjDFt', repName: 'Talia (Infinity)', slug: null, severity: 'legacy' },
   { id: 'ErXwobaYiN019PkySvjV', name: 'Antoni (Legacy)', rep: 'ktkP7Nsj67dw2zcplQYt', repName: 'Lawrence (Infinity)', slug: null, severity: 'legacy' },
   { id: 'TxGEqnHWrfWFTfGW9XjX', name: 'Josh (Legacy)', rep: 'gOupLcAkjEnguROwi4oS', repName: 'Darian (Infinity)', slug: null, severity: 'legacy' },
