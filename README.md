@@ -1,13 +1,13 @@
 # ElevenLabs voice ID audit
 
-Catch hardcoded voice IDs in code, agent configurations and workflow exports on pull requests. The Node 24 action builds on `aivoicedb-audit` 1.2.0 and adds a Bella check and an optional phone check, neither of which is in the published npm package `aivoicedb-audit@1.2.0`. Scanning and report generation run offline on the runner, leave the checkout unchanged and require no API keys, npm install or speech credits.
+Catch hardcoded voice IDs in code, agent configurations and workflow exports on pull requests. The action runs on Node 24, flags Adam and Bella for review, and has an optional phone check. To fix IDs in place, see the [migration steps](https://aivoicedb.com/migrate). Scanning and report generation run offline on the runner, leave the checkout unchanged and require no API keys, npm install or speech credits.
 
 ## Preview a report locally
 
 Run from your project root with Node.js 18+.
 
 ```sh
-npx aivoicedb-audit@1.2.0 . --report html --output ../voice-audit.html
+npx aivoicedb-audit . --report html --output ../voice-audit.html
 ```
 
 `npx` may download the package. The scanner checks eligible local text files up to 2 MiB without uploading or editing them. Open `../voice-audit.html` to review matches. The command refuses to overwrite an existing report. Exit code 1 means it found IDs to review.
