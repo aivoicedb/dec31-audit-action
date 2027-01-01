@@ -1,4 +1,5 @@
 import { phoneSummary } from './phone.mjs';
+import { providerLine } from './providers.mjs';
 const notes = [
   'CI report. Locations can reveal filenames. Review them before sharing. No source text is included.',
   'Opening a link visits AIVoiceDB with a fixed gh-action tag for aggregate counts. No local data is added to the link.',
@@ -48,17 +49,25 @@ const escape = value => value.replaceAll('&','&amp;').replaceAll('<','&lt;').rep
 const location = f => JSON.stringify(f.file).replace(/[\u202a-\u202e\u2066-\u2069\x60]/g,
   c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')) + ':' + f.line + ':' + f.column;
 const title = 'Voice ID migration report';
+const providerTitle = 'Other speech models and voices with a shutdown date';
 const fence = '\x60\x60\x60';
 
-export function renderReport(format, scannedFiles, findings, phone) {
+export function renderReport(format, scannedFiles, findings, phone, providerFindings = []) {
   const lines = phone ? phoneSummary(phone) : [];
   const phoneLink = phone?.objects ? 'https://aivoicedb.com/platforms/twilio-and-ivr?src=gh-action' : undefined;
   const distinct = new Map();
   for (const f of findings) if (!distinct.has(f.oldVoiceId)) distinct.set(f.oldVoiceId, plan(f));
   const plans = [...distinct.values()];
   const summary = scannedFiles + ' files scanned · ' + findings.length + ' matches · ' + plans.length + ' distinct IDs';
-  if (format === 'json') return JSON.stringify({ schemaVersion: 1, scannedFiles, findings, plans, notes, phone, phoneLink }, null, 2);
+  if (format === 'json') return JSON.stringify({ schemaVersion: 1, scannedFiles, findings, plans, providerFindings, notes, phone, phoneLink }, null, 2);
 
+  const sameRule = new Map();
+  for (const f of providerFindings) {
+    const id = [f.rule, f.date, f.note].join(' ');
+    if (sameRule.has(id)) sameRule.get(id).push(f);
+    else sameRule.set(id, [f]);
+  }
+  const byRule = new Map([...sameRule.values()].map(list => [list[0], list]));
   const groups = new Map(plans.map(p => [p.oldVoiceId, []]));
   for (const f of findings) groups.get(f.oldVoiceId).push(location(f));
   if (format !== 'html') {
@@ -69,6 +78,11 @@ export function renderReport(format, scannedFiles, findings, phone) {
         '[Audition ' + p.candidateName.replace(' (Infinity)', '') + '](' + p.auditionUrl + ') · ' + p.candidateId,
         'File, line and column', fence + 'text\n' + groups.get(p.oldVoiceId).join('\n') + '\n' + fence);
       for (const [label, code, language] of sections(p)) out.push('### ' + label, fence + language + '\n' + code + '\n' + fence);
+    }
+    if (providerFindings.length) {
+      out.push('## ' + providerTitle, 'Nothing here is changed for you.');
+      for (const [rule, hits] of byRule) out.push('### ' + rule.provider + ', ' + rule.dateLabel, rule.note + ' [Source](' + rule.source + ')',
+        fence + 'text\n' + hits.map(f => location(f) + ' ' + providerLine(f)).join('\n') + '\n' + fence);
     }
     return out.join('\n\n');
   }
@@ -90,6 +104,9 @@ export function renderReport(format, scannedFiles, findings, phone) {
       '<h3>File, line and column</h3><pre>' + escape(groups.get(p.oldVoiceId).join('\n')) + '</pre>' +
       sections(p).map(([label, code]) => '<h3>' + escape(label) + '</h3><pre>' + escape(code) + '</pre>').join('') +
       '</article>'),
+    ...(providerFindings.length ? ['<article><h2>' + providerTitle + '</h2><p>Nothing here is changed for you.</p>' +
+      [...byRule].map(([rule, hits]) => '<h3>' + escape(rule.provider + ', ' + rule.dateLabel) + '</h3><p>' + escape(rule.note) + ' <a rel="noreferrer noopener" href="' + escape(rule.source) + '">Source</a></p><pre>' +
+        escape(hits.map(f => location(f) + ' ' + providerLine(f)).join('\n')) + '</pre>').join('') + '</article>'] : []),
     '</main></body></html>',
   ].join('\n');
 }

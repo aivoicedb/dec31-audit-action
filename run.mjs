@@ -31,11 +31,70 @@ function summary(lines) {
   }
 }
 
-function jobSummary(scanned, findings, dec31, directory, phone) {
+const shutdown = hit => hit.value+(hit.stopped ? ' stopped ' : ' stops ')+hit.dateLabel+' ('+hit.provider+'). Move to '+hit.moveTo+'. '+hit.note;
+
+function writeSarif(root, findings, providerFindings, strict) {
+  const sarifOut = (process.env.INPUT_SARIF_FILE || '').trim();
+  if (!sarifOut) return;
+  if (isAbsolute(sarifOut) || /^[A-Za-z]:/.test(sarifOut)) throw Error('sarif-file must be a relative path.');
+  const sarifTarget = resolve(root, sarifOut);
+  const sarifRel = relative(root, sarifTarget);
+  if (!sarifRel || sarifRel.split(sep)[0] === '..' || isAbsolute(sarifRel)) throw Error('sarif-file escapes the checkout.');
+  let cursor = root;
+  for (const part of sarifRel.split(sep)) {
+    cursor = resolve(cursor, part);
+    try {
+      if (lstatSync(cursor).isSymbolicLink()) throw Error('sarif-file path must not traverse symlinks.');
+    } catch (err) {
+      if (err && err.code !== 'ENOENT') throw err;
+    }
+  }
+  const sarif = {
+    version: '2.1.0',
+    $schema: 'https://json.schemastore.org/sarif-2.1.0.json',
+    runs: [{
+      tool: {
+        driver: {
+          name: 'AIVoiceDB Dec 31 Audit',
+          informationUri: 'https://aivoicedb.com/dec-31',
+          rules: [
+            { id: 'elevenlabs-dec31-default', shortDescription: { text: 'Retiring ElevenLabs Default voice ID' } },
+            { id: 'elevenlabs-legacy-voice', shortDescription: { text: 'Legacy ElevenLabs premade voice ID' } },
+            { id: 'provider-shutdown', shortDescription: { text: 'Speech model or voice with a shutdown date' } },
+          ],
+        },
+      },
+      results: [...findings.map((hit) => ({
+        ruleId: hit.severity === 'dec31' ? 'elevenlabs-dec31-default' : 'elevenlabs-legacy-voice',
+        level: hit.severity === 'dec31' ? 'error' : 'warning',
+        message: { text: `${hit.voiceName} (${hit.oldVoiceId}) -> ${hit.officialReplacementName || hit.suggestedAlternativeName || 'manual review'}` },
+        locations: [{
+          physicalLocation: {
+            artifactLocation: { uri: hit.file.replaceAll('\\', '/') },
+            region: { startLine: hit.line, startColumn: hit.column || 1 },
+          },
+        }],
+      })), ...providerFindings.map((hit) => ({
+        ruleId: 'provider-shutdown',
+        level: strict ? 'error' : 'warning',
+        message: { text: shutdown(hit) },
+        locations: [{
+          physicalLocation: {
+            artifactLocation: { uri: hit.file.replaceAll('\\', '/') },
+            region: { startLine: hit.line, startColumn: hit.column },
+          },
+        }],
+      }))],
+    }],
+  };
+  writeFileSync(sarifTarget, JSON.stringify(sarif, null, 2) + '\n', 'utf8');
+}
+
+function jobSummary(scanned, findings, dec31, directory, phone, providerFindings) {
   const lines = ['**Files scanned** ' + scanned + ' &nbsp; **Retiring** ' + dec31 +
-    ' &nbsp; **Legacy** ' + (findings.length - dec31)];
-  if (!findings.length) lines.push('', 'No known IDs found in the scanned text. Dynamic and provider-side settings need separate review.');
-  else {
+    ' &nbsp; **Legacy** ' + (findings.length - dec31) + ' &nbsp; **Other providers** ' + providerFindings.length];
+  if (!findings.length && !providerFindings.length) lines.push('', 'No known IDs found in the scanned text. Dynamic and provider-side settings need separate review.');
+  if (findings.length) {
     const groups = new Map();
     for (const f of findings) {
       if (!groups.has(f.oldVoiceId)) groups.set(f.oldVoiceId, {hit:f, count:0});
@@ -50,6 +109,14 @@ function jobSummary(scanned, findings, dec31, directory, phone) {
     lines.push('', 'Check workspace access before deploying. Voice Library API access requires a paid plan. Retell needs a workspace voice ID.',
       '', 'AIVoiceDB creates and promotes some catalog voices and may earn rewards when you use those voices.');
   }
+  if (providerFindings.length) {
+    const counts = new Map();
+    for (const f of providerFindings) counts.set(f.value, {hit:f, count:(counts.get(f.value)?.count || 0) + 1});
+    lines.push('', '| Model or voice | Hits | Shutdown | Move to |', '|---|---:|---|---|');
+    for (const {hit, count} of counts.values()) {
+      lines.push('| ' + hit.value + ' | ' + count + ' | ' + hit.provider + ', ' + hit.dateLabel + ' | ' + hit.moveTo + ' |');
+    }
+  }
   if (phone) {
     lines.push('', ...phoneSummary(phone).flatMap(line=>[line,'']));
     if (phone.objects) lines.push('[Compare reception voices](https://aivoicedb.com/platforms/twilio-and-ivr?src=gh-action). AIVoiceDB may earn usage rewards.');
@@ -58,7 +125,7 @@ function jobSummary(scanned, findings, dec31, directory, phone) {
   summary(lines);
 }
 
-function writeReports(format, root, scanned, findings, phone) {
+function writeReports(format, root, scanned, findings, phone, providerFindings) {
   if (format === 'none') return '';
   const temp = process.env.RUNNER_TEMP;
   if (!temp || !isAbsolute(temp) || /[\r\n]/.test(temp)) throw Error('A runner temporary directory is required.');
@@ -69,7 +136,7 @@ function writeReports(format, root, scanned, findings, phone) {
   const directory = mkdtempSync(join(location,'voice-audit-'));
   for (const type of format === 'all' ? ['markdown','html','json'] : [format]) {
     const extension = type === 'markdown' ? 'md' : type;
-    writeFileSync(join(directory,'migration.' + extension), renderReport(type,scanned,findings,phone) + '\n',
+    writeFileSync(join(directory,'migration.' + extension), renderReport(type,scanned,findings,phone,providerFindings) + '\n',
       {flag:'wx',mode:0o600});
   }
   return directory;
@@ -82,24 +149,28 @@ function main() {
   const cli = fileURLToPath(new URL('./vendor/aivoicedb-audit/bin/aivoicedb-audit.mjs', import.meta.url));
   const enabled = process.env.INPUT_PHONE || 'false';
   if (!['true','false'].includes(enabled)) throw Error('Set phone to true or false.');
-  const scan = spawnSync(process.execPath, [cli,target,'--json',...(enabled==='true'?['--phone']:[])], {
+  const strictInput = (process.env.INPUT_STRICT || 'false').trim().toLowerCase();
+  if (!['true','false'].includes(strictInput)) throw Error('Set strict to true or false.');
+  const strict = strictInput === 'true';
+  const scan = spawnSync(process.execPath, [cli,target,'--json',...(enabled==='true'?['--phone']:[]),...(strict?['--strict']:[])], {
     cwd:root, encoding:'utf8', maxBuffer:32*1024*1024, timeout:120000,
   });
   if (scan.error || ![0,1].includes(scan.status)) throw Error('Scanner did not complete.');
-  const {scannedFiles,findings,phone} = JSON.parse(scan.stdout);
-  if (!Number.isSafeInteger(scannedFiles) || !Array.isArray(findings) ||
-      scan.status !== Number(findings.length > 0)) throw Error('Invalid scan result.');
+  const {scannedFiles,findings,phone,providerFindings} = JSON.parse(scan.stdout);
+  if (!Number.isSafeInteger(scannedFiles) || !Array.isArray(findings) || !Array.isArray(providerFindings) ||
+      scan.status !== Number(findings.length > 0 || (strict && providerFindings.length > 0))) throw Error('Invalid scan result.');
   const dec31 = findings.filter(f=>f.severity === 'dec31').length;
   const legacy = findings.length - dec31;
   if (!scannedFiles) throw Error('No readable text files were scanned.');
-  const directory = writeReports(format, root, scannedFiles, findings, phone);
+  const directory = writeReports(format, root, scannedFiles, findings, phone, providerFindings);
+  writeSarif(root, findings, providerFindings, strict);
   if (process.env.GITHUB_OUTPUT) {
     appendFileSync(process.env.GITHUB_OUTPUT, [
-      'findings='+findings.length,'dec31='+dec31,'legacy='+legacy,'scanned-files='+scannedFiles,
+      'findings='+findings.length,'dec31='+dec31,'legacy='+legacy,'other-providers='+providerFindings.length,'scanned-files='+scannedFiles,
       ...(directory ? ['report-path='+directory] : []),'',
     ].join('\n'));
   }
-  jobSummary(scannedFiles,findings,dec31,directory,phone);
+  jobSummary(scannedFiles,findings,dec31,directory,phone,providerFindings);
   for (const hit of findings.slice(0,50)) {
     const message = hit.voiceName + (hit.alreadyBroken
       ? ' ID returns voice_not_found. Audition '+hit.officialReplacementName+' and use its ID instead.'
@@ -108,8 +179,11 @@ function main() {
       : ' is an earlier legacy voice. Review the configured voice manually.');
     console.log('::error file='+escapeCommand(hit.file,true)+',line='+hit.line+'::'+escapeCommand(message));
   }
-  console.log('Files scanned: %d. December defaults: %d. Other legacy: %d.', scannedFiles,dec31,legacy);
-  if (findings.length>50) console.log('Showing the first 50 matches.');
+  for (const hit of providerFindings.slice(0,50)) {
+    console.log((strict ? '::error' : '::warning')+' file='+escapeCommand(hit.file,true)+',line='+hit.line+'::'+escapeCommand(shutdown(hit)));
+  }
+  console.log('Files scanned: %d. December defaults: %d. Other legacy: %d. Other providers: %d.', scannedFiles,dec31,legacy,providerFindings.length);
+  if (Math.max(findings.length,providerFindings.length)>50) console.log('Showing the first 50 matches.');
   return scan.status;
 }
 try {

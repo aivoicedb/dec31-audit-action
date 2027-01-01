@@ -1,7 +1,7 @@
 {
   "name": "aivoicedb-audit",
-  "version": "1.2.0",
-  "description": "Scan repositories for ElevenLabs Default Voice IDs retiring December 31, 2026 and optionally replace them with official Infinity (∞) replacement IDs.",
+  "version": "1.6.0",
+  "description": "Find retired ElevenLabs voice IDs and OpenAI, Cartesia and Retell speech models with a shutdown date. Runs offline and can replace the ElevenLabs IDs for you.",
   "type": "module",
   "bin": {
     "aivoicedb-audit": "bin/aivoicedb-audit.mjs"
@@ -14,6 +14,7 @@
     "dec-31-2026",
     "vapi",
     "retell",
+    "livekit",
     "n8n",
     "mcp"
   ],
@@ -22,7 +23,7 @@
     "README.md"
   ],
   "license": "MIT",
-  "homepage": "https://aivoicedb.com/dec-31",
+  "homepage": "https://aivoicedb.com",
   "engines": {
     "node": ">=18"
   }

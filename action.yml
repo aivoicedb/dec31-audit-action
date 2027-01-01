@@ -14,7 +14,17 @@ inputs:
     description: Local report format (none, markdown, html, json or all). Upload separately if desired.
     default: 'none'
     required: false
+  sarif-file:
+    description: Optional relative path to write a SARIF 2.1.0 report for GitHub Code Scanning
+    required: false
+    default: ''
+  strict:
+    description: Set to true to fail on OpenAI, Cartesia and Retell shutdowns too, not only warn
+    required: false
+    default: 'false'
 outputs:
+  other-providers:
+    description: OpenAI, Cartesia and Retell models and voices with a shutdown date
   report-path:
     description: Directory of generated reports in runner temporary storage, empty unless requested
   findings:

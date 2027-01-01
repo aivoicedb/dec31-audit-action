@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import { phoneCounts, checkPhone, phoneSummary } from './phone.mjs';
 import { renderReport } from './report.mjs';
+import { scanProviders, providerLine } from './providers.mjs';
+import { MEASURED, DISCLOSURE } from './measured.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -42,14 +44,22 @@ const RETIRING = [
 const IGNORE_DIRS = new Set(['.git', 'node_modules', 'dist', 'build', '.next', '.astro', '.venv', 'venv', '__pycache__', '.local']);
 const BINARY_EXTS = new Set(['.mp3', '.wav', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.pdf', '.zip', '.woff', '.woff2', '.ico', '.mp4', '.mov']);
 
-const usage = 'Usage: aivoicedb-audit [path] [--phone] [--json] [--fix [--expect-id ID]]\n' +
-  '       aivoicedb-audit [path] --report md|html|json [--output NEW_FILE]';
+const usage = 'Usage: aivoicedb-audit [path] [--strict] [--phone] [--json] [--measured] [--fix [--dry-run] [--expect-id ID]]\n' +
+  '       aivoicedb-audit migrate [path] [--write] [--strict] [--measured] [--json]\n' +
+  '       aivoicedb-audit [path] --report md|html|json [--strict] [--output NEW_FILE]\n' +
+  '       aivoicedb-audit --version';
 
 function parse(args) {
   const options = {};
   const valued = ['--report', '--output', '--expect-id'];
   let positional = false;
-  for (let i = 0; i < args.length; i++) {
+  let start = 0;
+  if (args[0] === 'migrate') {
+    options.migrate = true;
+    options['--fix'] = true;
+    start = 1;
+  }
+  for (let i = start; i < args.length; i++) {
     const key = args[i];
     if (!positional && key === '--') { positional = true; continue; }
     if (positional || !key.startsWith('-')) {
@@ -62,11 +72,18 @@ function parse(args) {
       const value = args[++i];
       if (!value || value.startsWith('-')) throw Error(usage);
       options[key] = value;
-    } else if (['--phone', '--fix', '--json', '--help', '-h'].includes(key)) options[key] = true;
+    } else if (['--strict', '--phone', '--fix', '--dry-run', '--write', '--measured', '--json', '--help', '-h', '--version', '-V'].includes(key)) options[key] = true;
     else throw Error(usage);
   }
+  if (options.migrate) {
+    if (options['--write'] && options['--dry-run']) throw Error(usage);
+    // migrate is strictly dry-run by default; explicit --write is required to modify files.
+    if (!options['--write']) options['--dry-run'] = true;
+  } else if (options['--write']) {
+    throw Error(usage);
+  }
   const format = options['--report'];
-  if ((format && (!['md','markdown','html','json'].includes(format) || options['--json'] || options['--fix'])) ||
+  if ((format && (!['md','markdown','html','json'].includes(format) || options['--json'] || options['--fix'] || options['--measured'] || options.migrate)) || (options['--dry-run'] && !options['--fix']) ||
       (options['--output'] && !format) || (options['--expect-id'] && (!options['--fix'] || !options.target))) throw Error(usage);
   return options;
 }
@@ -96,8 +113,12 @@ const auditUrl = 'https://aivoicedb.com/tools/agency-audit';
 
 function main(options) {
   if (options['--help'] || options['-h']) return console.log(usage);
+  if (options['--version'] || options['-V']) return console.log(JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version);
   const format = options['--report'];
   const fix = options['--fix'];
+  const dry = options['--dry-run'];
+  const measured = options['--measured'];
+  const nextId = item => measured && MEASURED[item.id] ? MEASURED[item.id].id : item.rep;
   const expected = options['--expect-id'];
   const target = path.resolve(options.target || '.');
   const stat = fs.lstatSync(target);
@@ -108,6 +129,7 @@ function main(options) {
   const base = stat.isDirectory() ? target : path.dirname(target);
   const phone = options['--phone'] ? phoneCounts() : undefined;
   const findings = [];
+  const providerFindings = [];
   let filesPatched = 0;
   let scannedFiles = 0;
   for (const file of walk(target)) {
@@ -119,6 +141,7 @@ function main(options) {
     scannedFiles++;
     if (phone && path.extname(file).toLowerCase() === '.json') checkPhone(content,phone);
     const relative = path.relative(format ? base : process.cwd(), file);
+    for (const hit of scanProviders(content)) providerFindings.push({ file: relative, ...hit });
     const before = findings.length;
     let line = 0;
     for (const text of content.split(/\r\n?|\n/)) {
@@ -133,6 +156,7 @@ function main(options) {
           ...(item.severity === 'dec31'
             ? { officialReplacementName: item.repName, officialReplacementId: item.rep, ...(item.library && { voiceLibraryReplacement: true }), ...(item.broken && { alreadyBroken: true }) }
             : { suggestedAlternativeName: item.repName, suggestedAlternativeId: item.rep }),
+          ...(measured && MEASURED[item.id] && { measuredAlternative: MEASURED[item.id] }),
           guideUrl, auditionUrl,
         });
       }
@@ -141,40 +165,60 @@ function main(options) {
       throw Error('Guard failed. Expected exactly one matching ID and no other findings. Nothing changed.');
     }
     if (fix && before !== findings.length) {
-      const updated = content.replace(token, id => byId.get(id).severity === 'dec31' ? byId.get(id).rep : id);
+      const updated = content.replace(token, id => byId.get(id).severity === 'dec31' ? nextId(byId.get(id)) : id);
       if (updated !== content) {
         if (expected && !bytes.equals(fs.readFileSync(file))) throw Error('File changed during scan. Aborting.');
-        fs.writeFileSync(file, updated, 'utf8');
+        if (!dry) fs.writeFileSync(file, updated, 'utf8');
         filesPatched++;
       }
     }
   }
   if (expected && filesPatched !== 1) throw Error('Guard failed. No eligible match. Nothing changed.');
-  process.exitCode = findings.some(f => !fix || f.severity === 'legacy') ? 1 : 0;
+  process.exitCode = findings.some(f => !fix || dry || f.severity === 'legacy') || (options['--strict'] && providerFindings.length) ? 1 : 0;
   if (format) {
-    const report = renderReport(format, scannedFiles, findings, phone);
+    const report = renderReport(format, scannedFiles, findings, phone, providerFindings);
     const output = options['--output'];
     if (output) fs.writeFileSync(output, report + '\n', {flag: 'wx', mode: 0o600});
     else console.log(report);
     return;
   }
-  if (options['--json']) return console.log(JSON.stringify({scannedFiles, findings, filesPatched, phone}, null, 2));
+  if (options['--json']) return console.log(JSON.stringify({scannedFiles, findings, providerFindings, filesPatched: dry ? 0 : filesPatched, ...(dry && {dryRun: true, filesToPatch: filesPatched}), ...(measured && {disclosure: DISCLOSURE}), phone}, null, 2));
 
-  console.log('Scanned ' + scannedFiles + ' files · ' + findings.length + ' matches' + (fix ? ' · ' + filesPatched + ' files patched' : ''));
+  console.log('Scanned ' + scannedFiles + ' files · ' + findings.length + ' matches' + (fix ? ' · ' + filesPatched + (dry ? ' files would change, nothing written' : ' files patched') : ''));
   if (phone) {
     console.log(phoneSummary(phone).join('\n'));
     if (phone.objects) console.log('Compare reception voices: https://aivoicedb.com/platforms/twilio-and-ivr?src=gh-action (AIVoiceDB may earn usage rewards).');
   }
   for (const f of findings) {
-    const next = f.severity === 'dec31' ? f.officialReplacementId : 'manual review only';
+    const next = f.severity === 'dec31' ? nextId(byId.get(f.oldVoiceId)) : 'manual review only';
     console.log(JSON.stringify(f.file) + ':' + f.line + ':' + f.column + ' ' + f.voiceName + ' ' + f.oldVoiceId + ' → ' + next);
+    if (f.measuredAlternative) {
+      const m = f.measuredAlternative;
+      console.log('    ' + m.name + ', measured ' + m.wpm + ' WPM. ' + m.use + '. Listen first: https://aivoicedb.com/voices/' + m.slug);
+      console.log('    ' + (f.voiceLibraryReplacement ? 'The ID in the ElevenLabs table is broken. Use ' + f.officialReplacementName + ' ' + f.officialReplacementId + '.' : 'ElevenLabs lists ' + f.officialReplacementName + ' ' + f.officialReplacementId + ' for this ID.'));
+    }
   }
   if (findings.length) {
+    if (measured) console.log(DISCLOSURE);
     console.log('Voice Library API requires a paid plan. Legacy IDs stay unchanged.');
     const first = findings.find(f => f.severity === 'dec31') || findings[0];
     const link = new Set(findings.map(f => f.oldVoiceId)).size > 1 ? 'https://aivoicedb.com/dec-31?src=gh-action' : first.auditionUrl;
     console.log('Bulk audit ' + auditUrl + ' · Audition ' + link);
   }
+  if (providerFindings.length) {
+    console.log('\nOther speech models and voices with a shutdown date: ' + providerFindings.length + '. Nothing is changed for you.');
+    const explained = new Set();
+    for (const f of providerFindings) {
+      console.log(JSON.stringify(f.file) + ':' + f.line + ':' + f.column + ' ' + providerLine(f));
+      if (explained.has(f.rule + f.note)) continue;
+      explained.add(f.rule + f.note);
+      console.log('    ' + f.note + ' ' + (f.guideUrl || f.source));
+    }
+    if (!options['--strict']) console.log('These do not change the exit code. Add --strict to fail on them.');
+  }
+  const distinct = new Set([...findings.filter(f => !fix || dry || f.severity === 'legacy').map(f => f.oldVoiceId), ...providerFindings.map(f => f.value)]).size;
+  // One line, only when there is a real job to do, and never in CI logs.
+  if (distinct >= 3 && !process.env.CI) console.log('\nWant it done for you? AIVoiceDB sells a flat-price migration pull request: https://aivoicedb.com/services?for=dec31_migration_audit&src=gh-action');
 }
 
 try { main(parse(process.argv.slice(2))); }

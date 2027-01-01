@@ -46,6 +46,12 @@ jobs:
 
 For summary only, omit `report` and the entire upload step. The optional `path` defaults to `.` and accepts a checkout-relative file or directory. Choose a folder such as `agents` to exclude unrelated documentation and fixtures.
 
+## Other providers
+
+The action also warns about speech models and voices with a shutdown date at OpenAI (January 6 and 20, 2027), Cartesia (October 20, 2026) and Retell (OpenAI voices, January 25, 2027). These are warnings and do not fail the step. Add `strict: 'true'` under `with` to fail on them. The scan reads text patterns, so a model name quoted in a sentence can occasionally be flagged.
+
+Set `sarif-file` to a relative path to write a SARIF 2.1.0 file for GitHub Code Scanning. Upload it in a separate step.
+
 ## Optional phone check on `@main`
 
 To opt in, add `phone: 'true'` under `with` on the `aivoicedb/dec31-audit-action@main` step. For JSON objects that explicitly identify an ElevenLabs provider or model, the check counts Flash v2.5 and `ulaw_8000` separately, alongside other or missing values. It reads `model_id`, `modelId` or Vapi’s `model`, and `output_format` or `outputFormat`.
@@ -61,6 +67,7 @@ Open the workflow run summary for clean scans, findings or errors. For matches, 
 | `findings` | Total occurrences, including repeated IDs on one line |
 | `dec31` | Occurrences of the 19 default IDs retiring December 31, 2026, plus the broken Callum replacement ID from the ElevenLabs table |
 | `legacy` | Occurrences of Adam, Bella and eight older premade IDs for manual review |
+| `other-providers` | OpenAI, Cartesia and Retell models and voices with a shutdown date |
 | `scanned-files` | Files read successfully as text |
 | `report-path` | Generated report directory under `RUNNER_TEMP` when requested and available |
 

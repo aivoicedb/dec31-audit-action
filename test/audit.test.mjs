@@ -52,7 +52,7 @@ test('migrated repo and embedded substrings pass',t=>{
   writeFileSync(join(root,'config'),'OZ0L6eISlOejga3XjDFt 6WwXjDDEMyNmFG95zycZ prefixEXAVITQu4vr4xnSDxMaL');
   const r=run();
   assert.equal(r.status,0);
-  assert.equal(r.outputs,'findings=0\ndec31=0\nlegacy=0\nscanned-files=1\n');
+  assert.equal(r.outputs,'findings=0\ndec31=0\nlegacy=0\nother-providers=0\nscanned-files=1\n');
 });
 test('empty, missing and escaping paths fail closed',t=>{
   const {run,root,dir}=fixture(t);
@@ -68,4 +68,29 @@ test('path input scopes detection and cannot enable CLI fixes',t=>{
   assert.equal(run('a b').status,0);
   assert.equal(run('--fix').status,1);
   assert.equal(readFileSync(join(root,'--fix'),'utf8'),'EXAVITQu4vr4xnSDxMaL');
+});
+
+test('other provider shutdowns warn by default, fail with strict and reach the summary and SARIF',t=>{
+  const {root,dir}=fixture(t);
+  writeFileSync(join(root,'agent.py'),'model = "tts-1"\n# model = "sonic-2"\nlive = "gpt-realtime-2.1"\n');
+  const output=join(dir,'provider-output');
+  const go=(extra={})=>{
+    writeFileSync(output,'');writeFileSync(join(dir,'provider-summary.md'),'');
+    return spawnSync(process.execPath,[fileURLToPath(new URL('../run.mjs',import.meta.url))],{cwd:root,encoding:'utf8',
+      env:{...process.env,GITHUB_WORKSPACE:root,INPUT_PATH:'.',INPUT_REPORT:'none',GITHUB_OUTPUT:output,GITHUB_STEP_SUMMARY:join(dir,'provider-summary.md'),...extra}});
+  };
+  const warn=go();
+  assert.equal(warn.status,0,warn.stdout);
+  assert.equal(warn.stdout.match(/::warning file=agent\.py,line=1::tts-1/g).length,1);
+  assert.doesNotMatch(warn.stdout,/::error|sonic-2/);
+  assert.match(readFileSync(output,'utf8'),/other-providers=1\n/);
+  assert.match(readFileSync(join(dir,'provider-summary.md'),'utf8'),/\| tts-1 \| 1 \| OpenAI, January 6, 2027 \|/);
+  const strict=go({INPUT_STRICT:'true',INPUT_SARIF_FILE:'out.sarif'});
+  assert.equal(strict.status,1);
+  assert.match(strict.stdout,/::error file=agent\.py/);
+  const sarif=JSON.parse(readFileSync(join(root,'out.sarif'),'utf8'));
+  assert.equal(sarif.version,'2.1.0');
+  assert.deepEqual(sarif.runs[0].results.map(x=>x.ruleId),['provider-shutdown']);
+  assert.equal(go({INPUT_STRICT:'maybe'}).status,2);
+  assert.equal(go({INPUT_SARIF_FILE:'../escape.sarif'}).status,2);
 });
