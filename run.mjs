@@ -1,9 +1,10 @@
 import { phoneSummary } from './vendor/aivoicedb-audit/bin/phone.mjs';
-import { appendFileSync, lstatSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { renderReport } from './vendor/aivoicedb-audit/bin/report.mjs';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { LABEL, scanBadge } from './badge.mjs';
 
 function checkedPath() {
   const root = realpathSync(process.env.GITHUB_WORKSPACE || process.cwd());
@@ -20,6 +21,51 @@ function checkedPath() {
   return {root,target};
 }
 
+/** A file this action may write: relative, inside the checkout, and not through a symlink. */
+function outputPath(name, input) {
+  const root = realpathSync(process.env.GITHUB_WORKSPACE || process.cwd());
+  if (isAbsolute(input) || /^[A-Za-z]:/.test(input)) throw Error(name+' must be a relative path.');
+  const target = resolve(root, input);
+  const rel = relative(root, target);
+  if (!rel || rel.split(sep)[0] === '..' || isAbsolute(rel)) throw Error(name+' escapes the checkout.');
+  let cursor = root;
+  for (const part of rel.split(sep)) {
+    cursor = resolve(cursor, part);
+    try {
+      if (lstatSync(cursor).isSymbolicLink()) throw Error(name+' path must not traverse symlinks.');
+    } catch (err) {
+      if (err && err.code !== 'ENOENT') throw err;
+    }
+  }
+  return target;
+}
+
+// GitHub keeps the dash in an input's variable name.
+const badgeInput = () => (process.env['INPUT_BADGE-FILE'] || '').trim();
+/** Takes the last badge away before the scan, so it is never counted as a file we read. */
+function clearBadge() {
+  if (!badgeInput()) return;
+  const target = outputPath('badge-file', badgeInput());
+  if (!existsSync(target)) return;
+  let old;
+  try { old = JSON.parse(readFileSync(target, 'utf8')); } catch { /* not ours */ }
+  if (old?.label !== LABEL || !old.scan) throw Error('badge-file already holds something else. Choose another path.');
+  rmSync(target);
+}
+
+/** Without a finished scan the badge says unknown, so an old result is never left in place. */
+function writeBadge(scan) {
+  if (!badgeInput()) return;
+  clearBadge();
+  const target = outputPath('badge-file', badgeInput());
+  const scannedAt = new Date().toISOString();
+  const saved = scan ? {complete:true,...scan,scannedAt} : {complete:false,scannedAt};
+  const badge = scanBadge(saved);
+  mkdirSync(dirname(target), {recursive:true});
+  writeFileSync(target, JSON.stringify({...badge,scan:saved}, null, 2)+'\n', 'utf8');
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, 'badge='+badge.message+'\n');
+}
+
 function escapeCommand(text, property = false) {
   const value = text.replaceAll('%','%25').replaceAll('\r','%0D').replaceAll('\n','%0A');
   return property ? value.replaceAll(':','%3A').replaceAll(',','%2C') : value;
@@ -33,22 +79,10 @@ function summary(lines) {
 
 const shutdown = hit => hit.value+(hit.stopped ? ' stopped ' : ' stops ')+hit.dateLabel+' ('+hit.provider+'). Move to '+hit.moveTo+'. '+hit.note;
 
-function writeSarif(root, findings, providerFindings, strict) {
-  const sarifOut = (process.env.INPUT_SARIF_FILE || '').trim();
+function writeSarif(findings, providerFindings, strict) {
+  const sarifOut = (process.env['INPUT_SARIF-FILE'] || process.env.INPUT_SARIF_FILE || '').trim();
   if (!sarifOut) return;
-  if (isAbsolute(sarifOut) || /^[A-Za-z]:/.test(sarifOut)) throw Error('sarif-file must be a relative path.');
-  const sarifTarget = resolve(root, sarifOut);
-  const sarifRel = relative(root, sarifTarget);
-  if (!sarifRel || sarifRel.split(sep)[0] === '..' || isAbsolute(sarifRel)) throw Error('sarif-file escapes the checkout.');
-  let cursor = root;
-  for (const part of sarifRel.split(sep)) {
-    cursor = resolve(cursor, part);
-    try {
-      if (lstatSync(cursor).isSymbolicLink()) throw Error('sarif-file path must not traverse symlinks.');
-    } catch (err) {
-      if (err && err.code !== 'ENOENT') throw err;
-    }
-  }
+  const sarifTarget = outputPath('sarif-file', sarifOut);
   const sarif = {
     version: '2.1.0',
     $schema: 'https://json.schemastore.org/sarif-2.1.0.json',
@@ -152,6 +186,7 @@ function main() {
   const strictInput = (process.env.INPUT_STRICT || 'false').trim().toLowerCase();
   if (!['true','false'].includes(strictInput)) throw Error('Set strict to true or false.');
   const strict = strictInput === 'true';
+  clearBadge();
   const scan = spawnSync(process.execPath, [cli,target,'--json',...(enabled==='true'?['--phone']:[]),...(strict?['--strict']:[])], {
     cwd:root, encoding:'utf8', maxBuffer:32*1024*1024, timeout:120000,
   });
@@ -163,7 +198,7 @@ function main() {
   const legacy = findings.length - dec31;
   if (!scannedFiles) throw Error('No readable text files were scanned.');
   const directory = writeReports(format, root, scannedFiles, findings, phone, providerFindings);
-  writeSarif(root, findings, providerFindings, strict);
+  writeSarif(findings, providerFindings, strict);
   if (process.env.GITHUB_OUTPUT) {
     appendFileSync(process.env.GITHUB_OUTPUT, [
       'findings='+findings.length,'dec31='+dec31,'legacy='+legacy,'other-providers='+providerFindings.length,'scanned-files='+scannedFiles,
@@ -184,6 +219,7 @@ function main() {
   }
   console.log('Files scanned: %d. December defaults: %d. Other legacy: %d. Other providers: %d.', scannedFiles,dec31,legacy,providerFindings.length);
   if (Math.max(findings.length,providerFindings.length)>50) console.log('Showing the first 50 matches.');
+  writeBadge({scannedFiles,toFix:findings.length+providerFindings.length});
   return scan.status;
 }
 try {
@@ -194,4 +230,5 @@ try {
   const message = err.code || err instanceof SyntaxError ? 'Check the scan path and scanner installation.' : err.message;
   console.log('::error::Voice audit incomplete. '+escapeCommand(message));
   process.exitCode = 2;
+  try { writeBadge(null); } catch { console.log('::error::The badge file could not be written.'); }
 }

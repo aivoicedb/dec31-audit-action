@@ -22,7 +22,13 @@ inputs:
     description: Set to true to fail on OpenAI, Cartesia and Retell shutdowns too, not only warn
     required: false
     default: 'false'
+  badge-file:
+    description: Optional relative path to write a status badge as JSON. Use .github/aivoicedb-badge.json to show it through aivoicedb.com
+    required: false
+    default: ''
 outputs:
+  badge:
+    description: Badge text, clean, N to fix or unknown. Set only when badge-file is used
   other-providers:
     description: OpenAI, Cartesia and Retell models and voices with a shutdown date
   report-path:

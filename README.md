@@ -1,6 +1,6 @@
 # ElevenLabs voice ID audit
 
-Catch hardcoded voice IDs in code, agent configurations and workflow exports on pull requests. The action runs on Node 24, flags Adam and Bella for review, and has an optional phone check. To fix IDs in place, see the [migration steps](https://aivoicedb.com/migrate). Scanning and report generation run offline on the runner, leave the checkout unchanged and require no API keys, npm install or speech credits.
+Catch hardcoded voice IDs in code, agent configurations and workflow exports on pull requests. The action runs on Node 24, flags Adam and Bella for review, and has an optional phone check. To fix IDs in place, see the [migration steps](https://aivoicedb.com/migrate). Scanning and report generation run offline on the runner, change nothing in the checkout unless you ask for a SARIF or badge file, and require no API keys, npm install or speech credits.
 
 ## Preview a report locally
 
@@ -52,6 +52,25 @@ The action also warns about speech models and voices with a shutdown date at Ope
 
 Set `sarif-file` to a relative path to write a SARIF 2.1.0 file for GitHub Code Scanning. Upload it in a separate step.
 
+## Show a badge
+
+Set `badge-file` to save the result as a small JSON file. The badge says `clean`, `3 to fix` or `unknown`. OpenAI, Cartesia and Retell matches count toward the number.
+
+```yaml
+      - uses: aivoicedb/dec31-audit-action@v1
+        id: audit
+        with:
+          badge-file: .github/aivoicedb-badge.json
+```
+
+Commit that file to your default branch, for example from a weekly run, then add this to your README with your own repository name.
+
+```md
+[![voice audit](https://img.shields.io/endpoint?url=https%3A%2F%2Faivoicedb.com%2Fapi%2Fbadge%2Frepo.json%3Frepo%3DOWNER%2FNAME)](https://aivoicedb.com/radar)
+```
+
+The badge is green only when the last scan finished, read at least one file, found nothing and is less than 30 days old. A failed, missing or old scan shows `unknown`. Our server reads only `.github/aivoicedb-badge.json`, so the repository has to be public. The `badge` step output holds the same text.
+
 ## Optional phone check on `@main`
 
 To opt in, add `phone: 'true'` under `with` on the `aivoicedb/dec31-audit-action@main` step. For JSON objects that explicitly identify an ElevenLabs provider or model, the check counts Flash v2.5 and `ulaw_8000` separately, alongside other or missing values. It reads `model_id`, `modelId` or Vapi’s `model`, and `output_format` or `outputFormat`.
@@ -69,6 +88,7 @@ Open the workflow run summary for clean scans, findings or errors. For matches, 
 | `legacy` | Occurrences of Adam, Bella and eight older premade IDs for manual review |
 | `other-providers` | OpenAI, Cartesia and Retell models and voices with a shutdown date |
 | `scanned-files` | Files read successfully as text |
+| `badge` | `clean`, `N to fix` or `unknown`, set only when `badge-file` is used |
 | `report-path` | Generated report directory under `RUNNER_TEMP` when requested and available |
 
 ## Download a migration report
